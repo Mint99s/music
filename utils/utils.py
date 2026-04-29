@@ -51,11 +51,13 @@ def generate_note_pattern(song_data):
     beats_per_second = bpm / 60
     total_beats = int(duration * beats_per_second)
     
+    lead_in_time = 3.0
+    
     notes = []
     for beat in range(total_beats):
         if beat % 2 == 0 or beat % 3 == 0:
             lane = beat % LANE_COUNT
-            note_time = beat / beats_per_second
+            note_time = lead_in_time + (beat / beats_per_second)
             notes.append({
                 "lane": lane,
                 "time": note_time,
