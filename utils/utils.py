@@ -20,13 +20,17 @@ def load_image(filename, convert_alpha=True):
     else:
         return pygame.image.load(filepath).convert()
 
-def draw_text(surface, text, x, y, size, color=COLORS["white"], center=False):
+def draw_text(surface, text, x, y, size, color=COLORS["white"], center=False, right_align=False):
     font = load_font(size)
     text_surface = font.render(text, True, color)
     text_rect = text_surface.get_rect()
     
     if center:
         text_rect.center = (x, y)
+        surface.blit(text_surface, text_rect)
+    elif right_align:
+        text_rect.right = x
+        text_rect.y = y
         surface.blit(text_surface, text_rect)
     else:
         surface.blit(text_surface, (x, y))

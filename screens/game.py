@@ -25,6 +25,11 @@ class GameScreen:
         self.hit_effects = []
         self.combo_effect = None
         
+        self.countdown_started = False
+        self.countdown_value = 3
+        self.countdown_elapsed = 0
+        self.is_countdown = True
+        
         self.key_images = []
         self.judgment_line_image = None
         self.lane_background = None
@@ -72,6 +77,11 @@ class GameScreen:
         self.active_lanes = [False] * LANE_COUNT
         self.hit_effects = []
         self.combo_effect = None
+        
+        self.countdown_started = False
+        self.countdown_value = 3
+        self.countdown_elapsed = 0
+        self.is_countdown = True
     
     def handle_events(self):
         for event in pygame.event.get():
@@ -80,8 +90,9 @@ class GameScreen:
             
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    self.paused = not self.paused
-                elif not self.paused and not self.game_over:
+                    if not self.is_countdown:
+                        self.paused = not self.paused
+                elif not self.paused and not self.game_over and not self.is_countdown:
                     self._handle_key_press(event.key)
             
             elif event.type == pygame.KEYUP:
@@ -101,26 +112,33 @@ class GameScreen:
                 break
     
     def _check_note_hit(self, lane):
+        note_to_hit = None
+        best_quality = None
+        
         for note in self.notes:
             if note.lane == lane and not note.hit and not note.missed:
-                hit_quality = note.get_hit_quality(self.current_time)
-                
-                if hit_quality == "perfect":
-                    note.hit = True
-                    self.judge.hit_perfect()
-                    self._add_hit_effect("perfect", lane)
-                    self._add_combo_effect()
-                    return
-                
-                elif hit_quality == "good":
-                    note.hit = True
-                    self.judge.hit_good()
-                    self._add_hit_effect("good", lane)
-                    self._add_combo_effect()
-                    return
+                if note.is_in_hit_window(self.current_time):
+                    hit_quality = note.get_hit_quality(self.current_time)
+                    
+                    if hit_quality == "perfect":
+                        note_to_hit = note
+                        best_quality = "perfect"
+                        break
+                    elif hit_quality == "good" and best_quality != "perfect":
+                        note_to_hit = note
+                        best_quality = "good"
         
-        self._add_hit_effect("miss", lane)
-        self.judge.hit_miss()
+        if note_to_hit and best_quality:
+            note_to_hit.hit = True
+            
+            if best_quality == "perfect":
+                self.judge.hit_perfect()
+                self._add_hit_effect("perfect", lane)
+            elif best_quality == "good":
+                self.judge.hit_good()
+                self._add_hit_effect("good", lane)
+            
+            self._add_combo_effect()
     
     def _add_hit_effect(self, effect_type, lane):
         x = LANES[lane] + LANE_WIDTH // 2
@@ -146,6 +164,10 @@ class GameScreen:
         if self.paused or self.game_over:
             return
         
+        if self.is_countdown:
+            self._update_countdown()
+            return
+        
         self.current_time = time.time() - self.start_time
         
         self._spawn_notes()
@@ -156,6 +178,11 @@ class GameScreen:
             if not note.missed and not note.hit:
                 time_diff = self.current_time - note.target_time
                 if time_diff > MISS_RANGE:
+                    note.missed = True
+                    self.judge.hit_miss()
+                    self._add_hit_effect("miss", note.lane)
+                
+                if note.y > SCREEN_HEIGHT + NOTE_HEIGHT:
                     note.missed = True
                     self.judge.hit_miss()
                     self._add_hit_effect("miss", note.lane)
@@ -175,6 +202,22 @@ class GameScreen:
         if all_spawned and all_processed:
             self.game_over = True
             self._end_game()
+    
+    def _update_countdown(self):
+        if not self.countdown_started:
+            self.countdown_started = True
+            self.countdown_elapsed = 0
+            self.countdown_start_time = time.time()
+        
+        elapsed = time.time() - self.countdown_start_time
+        
+        if elapsed >= 1.0:
+            self.countdown_value -= 1
+            self.countdown_start_time = time.time()
+            
+            if self.countdown_value <= 0:
+                self.is_countdown = False
+                self.start_time = time.time()
     
     def _spawn_notes(self):
         while self.note_index < len(self.note_pattern):
@@ -222,8 +265,29 @@ class GameScreen:
         self._draw_combo_effect()
         self._draw_hud()
         
+        if self.is_countdown:
+            self._draw_countdown()
+        
         if self.paused:
             self._draw_pause_overlay()
+    
+    def _draw_countdown(self):
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 120))
+        self.screen.blit(overlay, (0, 0))
+        
+        if self.countdown_value > 0:
+            countdown_text = str(self.countdown_value)
+            countdown_size = FONT_SIZE["title"] * 2
+        else:
+            countdown_text = "开始!"
+            countdown_size = FONT_SIZE["title"]
+        
+        draw_text(self.screen, countdown_text, SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2,
+                  countdown_size, COLORS["perfect"], center=True)
+        
+        draw_text(self.screen, "准备...", SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 80,
+                  FONT_SIZE["normal"], COLORS["white"], center=True)
     
     def _draw_lanes_manual(self):
         for i in range(LANE_COUNT):
@@ -318,13 +382,14 @@ class GameScreen:
         
         song_name = self.song_data["name"] if self.song_data else "未知"
         draw_text(self.screen, song_name, SCREEN_WIDTH - 20, 20, 
-                  FONT_SIZE["normal"], COLORS["white"], center=False)
+                  FONT_SIZE["normal"], COLORS["white"], right_align=True)
         
         draw_text(self.screen, f"P: {self.judge.perfect_count}  G: {self.judge.good_count}  M: {self.judge.miss_count}",
-                  SCREEN_WIDTH - 20, 50, FONT_SIZE["small"], COLORS["white"], center=False)
+                  SCREEN_WIDTH - 20, 50, FONT_SIZE["small"], COLORS["white"], right_align=True)
         
-        draw_text(self.screen, "按 ESC 暂停", SCREEN_WIDTH // 2, SCREEN_HEIGHT - 30, 
-                  FONT_SIZE["small"], COLORS["white"], center=True)
+        if not self.is_countdown:
+            draw_text(self.screen, "按 ESC 暂停", SCREEN_WIDTH // 2, SCREEN_HEIGHT - 30, 
+                      FONT_SIZE["small"], COLORS["white"], center=True)
     
     def _draw_pause_overlay(self):
         overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
